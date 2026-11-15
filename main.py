@@ -1,20 +1,61 @@
+#region VEXcode Generated Robot Configuration
+from vex import *
+import urandom
+import math
+
+# Brain should be defined by default
+brain=Brain()
+
+# Robot configuration code
+
+
+# wait for rotation sensor to fully initialize
+wait(30, MSEC)
+
+
+# Make random actually random
+def initializeRandomSeed():
+    wait(100, MSEC)
+    random = brain.battery.voltage(MV) + brain.battery.current(CurrentUnits.AMP) * 100 + brain.timer.system_high_res()
+    urandom.seed(int(random))
+      
+# Set random seed 
+initializeRandomSeed()
+
+
+def play_vexcode_sound(sound_name):
+    # Helper to make playing sounds from the V5 in VEXcode easier and
+    # keeps the code cleaner by making it clear what is happening.
+    print("VEXPlaySound:" + sound_name)
+    wait(5, MSEC)
+
+# add a small delay to make sure we don't print in the middle of the REPL header
+wait(200, MSEC)
+# clear the console to make sure we don't have the REPL in the console
+print("\033[2J")
+
+#endregion VEXcode Generated Robot Configuration
 from vex import *
 
 brain = Brain()
 controller = Controller(PRIMARY)
 
-# Based on the verified directions the left side is reversed, the right side uses the default direction
+# X-drive starts with the left side reversed and the right side in the default direction
+# Check each wheel at low speed after mounting, these directions are provisional
 # Using green cartridges so the gear ratio is set to 18:1
 left_front = Motor(Ports.PORT1, GearSetting.RATIO_18_1, True)
 left_rear = Motor(Ports.PORT3, GearSetting.RATIO_18_1, True)
 right_front = Motor(Ports.PORT2, GearSetting.RATIO_18_1, False)
 right_rear = Motor(Ports.PORT4, GearSetting.RATIO_18_1, False)
 drive_motors = [left_front, left_rear, right_front, right_rear]
-for motor in drive_motors:
-    motor.set_stopping(BRAKE)
+DRIVE_TORQUE = 100
 
-# Ignore small inputs when the stick is released to prevent unintended movement.
-DEADZONE = 5
+for motor in drive_motors:
+    motor.set_stopping(HOLD)
+    motor.set_max_torque(DRIVE_TORQUE, PERCENT)
+
+# Deadzone is 0 so small inputs pass through unchanged.
+DEADZONE = 0
 # Maximum speed is fixed at 100%
 speed_limit = 100
 
@@ -33,7 +74,7 @@ LIFT_RIGHT_REVERSED = True
 CLAW_REVERSED = False
 WRIST_REVERSED = False
 
-# Additional motors are initially assumed to use green cartridges so change this if the actual cartridges differ
+# The lift uses red cartridges, check the actual claw and wrist cartridges before changing them
 LIFT_GEARS = GearSetting.RATIO_36_1
 CLAW_GEARS = GearSetting.RATIO_18_1 ########################### !!Uncertain so needs checking!! #################################
 WRIST_GEARS = GearSetting.RATIO_18_1
@@ -41,7 +82,7 @@ WRIST_GEARS = GearSetting.RATIO_18_1
 # At the lower lift reference position press A to register both motors at 0
 # For the claw press X at the physical position that measured -59 degrees to register the reference ########################## Needs measurement and review again ################################
 LIFT_LOWER_LIMIT = 0
-LIFT_UPPER_LIMIT = -2000
+LIFT_UPPER_LIMIT = -1400
 # Block control of both pulleys until A is pressed
 lift_ready = False
 CLAW_CLOSED_LIMIT = -59
@@ -56,7 +97,7 @@ CLAW_ENABLED = True
 WRIST_ENABLED = False
 
 # The lift uses the speed/torque setting of 100% that the user confirmed could raise it
-# Stopping may be delayed at the end so the -2600 degree limit needs verification on the actual mechanism
+# Stopping may be delayed at the end so the -1400 degree limit needs verification on the actual mechanism
 LIFT_SPEED = 100
 CLAW_SPEED = 40
 WRIST_SPEED = 15
@@ -64,7 +105,7 @@ WRIST_SPEED = 15
 # Torque limit to reduce excessive force when blocked
 # These values are not guaranteed to be safe for the gears so verify them for the mechanism
 LIFT_TORQUE = 100
-CLAW_TORQUE = 15
+CLAW_TORQUE = 30
 WRIST_TORQUE = 20
 
 
@@ -186,13 +227,13 @@ def control_lift():
             motor.stop()
         return
 
-    up = controller.buttonL1.pressing()
-    down = controller.buttonL2.pressing()    
+    up = controller.buttonL2.pressing()
+    down = controller.buttonL1.pressing()    
     output = 0
 
     if up and not down:
         # Both angles decrease while raising
-        # Stop both if either reaches -2600 degrees to avoid tilting the mechanism
+        # Stop both if either reaches -1400 degrees to avoid tilting the mechanism
         if all(m.position(DEGREES) > LIFT_UPPER_LIMIT for m in lift_motors):
             output = -LIFT_SPEED
     elif down and not up:
@@ -273,21 +314,36 @@ controller.buttonX.pressed(confirm_claw_reference)
 show_speed()
 
 while True:
-    # Left stick vertical: forward/reverse, right stick horizontal: turning
+    # Left stick: forward/reverse and sideways movement, right stick horizontal: rotation
     forward = apply_deadzone(controller.axis3.position())
-    turn = apply_deadzone(controller.axis1.position())
-    left_speed = forward + turn
-    right_speed = forward - turn
+    strafe = apply_deadzone(controller.axis4.position())
+    turn = -apply_deadzone(controller.axis1.position())
 
-    # Adding forward and turning inputs can exceed 100 so scale both sides down by the same ratio
-    # Apply the maximum speed at the end so turning also stays within the setting
-    largest = max(abs(left_speed), abs(right_speed), 100)
-    left_speed = left_speed / largest * speed_limit
-    right_speed = right_speed / largest * speed_limit
-    command_motor(left_front, left_speed)
-    command_motor(left_rear, left_speed)
-    command_motor(right_front, right_speed)
-    command_motor(right_rear, right_speed)
+    # Small stick movements stay gentle, full stick still reaches the maximum input
+    forward = forward * abs(forward) / 100
+    strafe = strafe * abs(strafe) / 100
+    turn = turn * abs(turn) / 100
+
+    # Assumes a standard 45 degree X-drive with omni wheels
+    # With turn set to 0, positive strafe drives front left and rear right forward
+    front_left_speed = forward + strafe + turn
+    front_right_speed = forward - strafe - turn
+    rear_left_speed = forward - strafe + turn
+    rear_right_speed = forward + strafe - turn
+
+    # Scale all four wheels together so combined inputs stay within the speed limit
+    largest = max(
+        abs(front_left_speed), abs(front_right_speed),
+        abs(rear_left_speed), abs(rear_right_speed), 100
+    )
+    front_left_speed = front_left_speed / largest * speed_limit
+    front_right_speed = front_right_speed / largest * speed_limit
+    rear_left_speed = rear_left_speed / largest * speed_limit
+    rear_right_speed = rear_right_speed / largest * speed_limit
+    command_motor(left_front, front_left_speed)
+    command_motor(right_front, front_right_speed)
+    command_motor(left_rear, rear_left_speed)
+    command_motor(right_rear, rear_right_speed)
 
     # L2 raises / L1 lowers. Release the button to stop
     control_lift()
