@@ -265,7 +265,7 @@ controller.buttonA.pressed(confirm_lift_reference)
 # Maximum speed is fixed so the up/down buttons are not assigned speed adjustment
 show_speed()
 
-def driver_control (): 
+def driver_control ():
 
     while True:
         # Left stick: forward/reverse and sideways movement, right stick horizontal: rotation
@@ -321,50 +321,52 @@ def driver_control ():
     for motor, direction in zip(drive_motors, directions):
         motor.spin_for(direction, degrees, DEGREES, speed, PERCENT, wait=False)
 
-    # Wait for all four wheels before starting the next move.
+    # Wait until all four wheels finish the move.
     while not all(motor.is_done() for motor in drive_motors):
         wait(10, MSEC)
 
 
-    def autonomous():
-        global lift_ready
-    
-        # Fully lower the cascade before starting Timed Run.
-        # Record this starting position as zero for driver control.
-        for motor in lift_motors:
-            motor.set_position(0, DEGREES)
-        lift_ready = True
-    
-        forward = [FORWARD, FORWARD, FORWARD, FORWARD]
-        backward = [REVERSE, REVERSE, REVERSE, REVERSE]
-        left = [REVERSE, FORWARD, FORWARD, REVERSE]
-    
-        # Move forward and back twice to switch the mechanical toggle.
-        # Each reverse move is 15% longer than the forward move.
-        for _ in range(2):
-            move_wheels(forward, 100, 25)
-            move_wheels(backward, 115, 25)
-    
-        # Start raising the cascade, then strafe left while it rises.
-        for motor in lift_motors:
-            motor.spin_for(REVERSE, 100, DEGREES, LIFT_SPEED, PERCENT, wait=False)
-    
-        move_wheels(left, 270, 30)
-    
-        # Hold the cascade at its raised position before approaching.
-        while not all(motor.is_done() for motor in lift_motors):
-            wait(10, MSEC)
-        for motor in lift_motors:
-            motor.stop(HOLD)
-    
-        # Move forward, then open the claw in the same direction as R1.
-        move_wheels(forward, 150, 25)
-    
-        if CLAW_ENABLED and claw_motors:
-            claw = claw_motors[0]
-            claw.spin(REVERSE, 30, PERCENT)
-            wait(300, MSEC)
-            claw.stop()
+def autonomous():
+    global lift_ready
+    brain.screen.print("AUTON START")
+
+    # Start with the cascade physically lowered before running autonomous.
+    for motor in lift_motors:
+        motor.set_position(0, DEGREES)
+    lift_ready = True
+
+    forward = [FORWARD, FORWARD, FORWARD, FORWARD]
+    backward = [REVERSE, REVERSE, REVERSE, REVERSE]
+    left = [REVERSE, FORWARD, FORWARD, REVERSE]
+
+    # Move forward and back twice to switch the mechanical toggle.
+    for _ in range(2):
+        move_wheels(forward, 100, 25)
+        move_wheels(backward, 115, 25)
+
+    # Raise the cascade while moving left.
+    for motor in lift_motors:
+        motor.spin_for(REVERSE, 100, DEGREES, LIFT_SPEED, PERCENT, wait=False)
+
+    move_wheels(left, 270, 30)
+
+    # Wait for the cascade and hold it before moving forward.
+    while not all(motor.is_done() for motor in lift_motors):
+        wait(10, MSEC)
+    for motor in lift_motors:
+        motor.stop(HOLD)
+
+    # Move forward, then open the claw.
+    move_wheels(forward, 150, 25)
+
+    if CLAW_ENABLED and claw_motors:
+        claw = claw_motors[0]
+        claw.spin(REVERSE, 30, PERCENT)
+        wait(300, MSEC)
+        claw.stop()
+
+
+
     
         
 def autonomous ():
