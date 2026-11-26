@@ -265,27 +265,26 @@ controller.buttonA.pressed(confirm_lift_reference)
 # Maximum speed is fixed so the up/down buttons are not assigned speed adjustment
 show_speed()
 
-def driver_control ():
-
+def driver_control():
     while True:
         # Left stick: forward/reverse and sideways movement, right stick horizontal: rotation
         forward = apply_deadzone(controller.axis4.position())
         strafe = apply_deadzone(controller.axis3.position())
         turn = apply_deadzone(controller.axis1.position())
-    
+
         # Small stick movements stay gentle, full stick still reaches the maximum input
         forward = forward * abs(forward) / 100
         strafe = strafe * abs(strafe) / 100
         turn = turn * abs(turn) / 100
         turn = turn * 0.5  
-    
+
         # Assumes a standard 45 degree X-drive with omni wheels
         # With turn set to 0, positive strafe drives front left and rear right forward
         front_left_speed = forward + strafe + turn
         front_right_speed = forward - strafe - turn 
         rear_left_speed = forward - strafe + turn
         rear_right_speed = forward + strafe - turn
-    
+
         # Scale all four wheels together so combined inputs stay within the speed limit
         largest = max(
             abs(front_left_speed), abs(front_right_speed),
@@ -299,14 +298,14 @@ def driver_control ():
         command_motor(right_front, front_right_speed)
         command_motor(left_rear, rear_left_speed)
         command_motor(right_rear, rear_right_speed)
-    
+
         # L2 raises / L1 lowers. Release the button to stop
         control_lift()
-        
-        
+    
+    
         # The claw moves while a button is held without angle limits
         control_claw()
-        
+    
         # Left directional button: up / right directional button: down
         control_limited(
            wrist_motors, WRIST_ENABLED, WRIST_MAX_DEG,
@@ -315,62 +314,56 @@ def driver_control ():
             WRIST_SPEED
         )
         wait(20, MSEC)
-        
-        def move_wheels(directions, degrees, speed):
-    # Motor order: front left, rear left, front right, rear right.
+
+
+def move_wheels(directions, degrees, speed):
+    # Wheel order: left front, left rear, right front, right rear.
     for motor, direction in zip(drive_motors, directions):
         motor.spin_for(direction, degrees, DEGREES, speed, PERCENT, wait=False)
 
-    # Wait until all four wheels finish the move.
     while not all(motor.is_done() for motor in drive_motors):
         wait(10, MSEC)
 
 
 def autonomous():
-    global lift_ready
     brain.screen.print("AUTON START")
-
-    # Start with the cascade physically lowered before running autonomous.
-    for motor in lift_motors:
-        motor.set_position(0, DEGREES)
-    lift_ready = True
 
     forward = [FORWARD, FORWARD, FORWARD, FORWARD]
     backward = [REVERSE, REVERSE, REVERSE, REVERSE]
     left = [REVERSE, FORWARD, FORWARD, REVERSE]
 
-    # Move forward and back twice to switch the mechanical toggle.
+    # Move forward and slightly farther back twice to switch the toggle.
     for _ in range(2):
         move_wheels(forward, 100, 25)
         move_wheels(backward, 115, 25)
 
-    # Raise the cascade while moving left.
-    for motor in lift_motors:
-        motor.spin_for(REVERSE, 100, DEGREES, LIFT_SPEED, PERCENT, wait=False)
+    # Use the original A-button reference and lift travel limit.
+    lift_degrees = 0
+    if LIFT_ENABLED and lift_ready:
+        remaining = min(m.position(DEGREES) - LIFT_UPPER_LIMIT for m in lift_motors)
+        lift_degrees = max(0, min(100, remaining))
+
+    # Start both lift motors before moving the wheels to the left.
+    if lift_degrees > 0:
+        for motor in lift_motors:
+            motor.spin_for(REVERSE, lift_degrees, DEGREES, LIFT_SPEED, PERCENT, wait=False)
 
     move_wheels(left, 270, 30)
 
-    # Wait for the cascade and hold it before moving forward.
-    while not all(motor.is_done() for motor in lift_motors):
-        wait(10, MSEC)
-    for motor in lift_motors:
-        motor.stop(HOLD)
+    if lift_degrees > 0:
+        while not all(motor.is_done() for motor in lift_motors):
+            wait(10, MSEC)
+        for motor in lift_motors:
+            motor.stop(HOLD)
 
-    # Move forward, then open the claw.
+    # Approach, then open the claw in the same direction as R1.
     move_wheels(forward, 150, 25)
-
     if CLAW_ENABLED and claw_motors:
-        claw = claw_motors[0]
-        claw.spin(REVERSE, 30, PERCENT)
+        for motor in claw_motors:
+            motor.spin(REVERSE, 30, PERCENT)
         wait(300, MSEC)
-        claw.stop()
+        for motor in claw_motors:
+            motor.stop()
 
 
-
-    
-        
-def autonomous ():
-    brain.screen.print("AUTON START")
-    
 competition = Competition(driver_control, autonomous)
-    
